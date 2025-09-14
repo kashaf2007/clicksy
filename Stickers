@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Clicksy Editor (Starter)</title>
+
+  <!-- Google Fonts (example default) -->
+  <link id="gf-default" href="https://fonts.googleapis.com/css2?family=Roboto&display=swap" rel="stylesheet">
+
+  <!-- Fabric.js (CDN) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.2.4/fabric.min.js"></script>
+
+  <style>
+    :root{--accent:#ff5a7a}
+    body{font-family:Roboto, Arial, sans-serif;margin:0;display:flex;min-height:100vh;gap:12px;padding:12px;background:#f6f6f7}
+    .left{flex:1;min-width:320px;display:flex;flex-direction:column;gap:8px}
+    .canvas-wrap{background:#fff;border-radius:8px;padding:8px;box-shadow:0 4px 10px rgba(0,0,0,0.06);display:flex;justify-content:center;align-items:center}
+    canvas{border:1px solid #eee;max-width:100%;height:auto}
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px}
+    button,input,select{padding:8px;border-radius:6px;border:1px solid #ddd;background:#fff}
+    .sticker-list{display:flex;gap:8px;flex-wrap:wrap}
+    .sticker-list img{width:56px;height:56px;object-fit:contain;border-radius:6px;border:1px solid #eee;cursor:pointer}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .right{width:320px;min-width:260px}
+    @media(max-width:900px){.right{display:none}}
+  </style>
+</head>
+<body>
+  <div class="left">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 style="margin:0">Clicksy Editor — Starter</h3>
+      <div style="font-size:12px;color:#777">No backend • Client-side only</div>
+    </div>
+
+    <div class="toolbar">
+      <input type="file" id="fileInput" accept="image/*" />
+      <button id="addTextBtn">Add Text</button>
+      <button id="undoBtn">Undo</button>
+      <button id="clearBtn">Clear Canvas</button>
+      <button id="downloadBtn" style="background:var(--accent);color:#fff;border:none">Download PNG</button>
+    </div>
+
+    <div class="canvas-wrap" style="margin-top:8px;">
+      <canvas id="c" width="900" height="600"></canvas>
+    </div>
+
+    <div style="margin-top:8px" class="controls">
+      <label>Font:
+        <select id="fontSelect">
+          <option value="Roboto">Roboto</option>
+          <option value="Poppins">Poppins</option>
+          <option value="Montserrat">Montserrat</option>
+          <option value="Lobster">Lobster</option>
+        </select>
+      </label>
+
+      <label>Size: <input id="fontSize" type="number" value="40" min="8" style="width:84px" /></label>
+      <label>Color: <input id="colorPicker" type="color" value="#ffffff" /></label>
+      <button id="bringFront">Bring Forward</button>
+      <button id="sendBack">Send Back</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <strong>Stickers</strong>
+      <div class="sticker-list" id="stickerList">
+        <!-- Put your sticker files into /stickers and add buttons here -->
+        <img src="stickers/hat.png" data-src="stickers/hat.png" alt="hat" />
+        <img src="stickers/glasses.png" data-src="stickers/glasses.png" alt="glasses" />
+        <img src="stickers/heart.png" data-src="stickers/heart.png" alt="heart" />
+      </div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div style="background:#fff;padding:12px;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.06)">
+      <h4 style="margin-top:0">How to use</h4>
+      <ol style="padding-left:16px">
+        <li>Upload photo (mobile or desktop).</li>
+        <li>Tap “Add Text” to add text; use the controls to change font/size/color.</li>
+        <li>Tap a sticker to add it; drag/resize/rotate.</li>
+        <li>Download PNG when ready.</li>
+      </ol>
+      <hr/>
+      <div style="font-size:13px;color:#555">
+        Tip: Host sticker PNGs in the project folder (stickers/) to avoid CORS problems. If download is blocked, it's normally a cross-origin issue.
+      </div>
+    </div>
+  </div>
+
+<script>
+  // ====== Setup Fabric Canvas ======
+  const canvas = new fabric.Canvas('c', { preserveObjectStacking: true });
+  canvas.setBackgroundColor('#111', canvas.renderAll.bind(canvas)); // temporary
+
+  // Fit canvas to parent width while keeping resolution
+  function fitCanvas() {
+    const wrap = document.querySelector('.canvas-wrap');
+    const maxW = Math.min(1100, wrap.clientWidth - 16);
+    const aspect = 900/600;
+    canvas.setWidth(maxW);
+    canvas.setHeight(Math.round(maxW / aspect));
+    canvas.renderAll();
+  }
+  window.addEventListener('resize', fitCanvas);
+  fitCanvas();
+
+  // Undo stack (simple)
+  const history = [];
+  function pushHistory() { history.push(JSON.stringify(canvas)); if(history.length>50) history.shift(); }
+  canvas.on('object:added', pushHistory);
+  canvas.on('object:modified', pushHistory);
+  canvas.on('object:removed', pushHistory);
+
+  document.getElementById('undoBtn').onclick = () => {
+    if(history.length<2) return;
+    history.pop(); // current
+    const prev = history.pop();
+    canvas.clear();
+    canvas.loadFromJSON(prev, canvas.renderAll.bind(canvas), function(o, obj) {});
+    pushHistory();
+  };
+
+  // ====== Upload user photo (background) ======
+  const fileInput = document.getElementById('fileInput');
+  fileInput.addEventListener('change', function(e){
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = function(f) {
+      fabric.Image.fromURL(f.target.result, {
+        crossOrigin: 'anonymous'
+      }, function(img){
+        // make it fill canvas as background image:
+        const canvasAspect = canvas.width / canvas.height;
+        const imgAspect = img.width / img.height;
+        let scale = 1;
+        if(imgAspect >= canvasAspect) { // image wider
+          scale = canvas.width / img.width;
+        } else {
+          scale = canvas.height / img.height;
+        }
+        canvas.setBackgroundImage(img, canvas.renderAll.bind(canvas), {
+          scaleX: scale,
+          scaleY: scale,
+          originX: 'left',
+          originY: 'top'
+        });
+        pushHistory();
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // ====== Add Text ======
+  document.getElementById('addTextBtn').onclick = () => {
+    const textbox = new fabric.Textbox('Tap to edit', {
+      left: 60, top: 60, fontSize: parseInt(document.getElementById('fontSize').value,10) || 36,
+      fill: document.getElementById('colorPicker').value, fontFamily: document.getElementById('fontSelect').value
+    });
+    canvas.add(textbox).setActiveObject(textbox);
+    pushHistory();
+  };
+
+  // Change font/size/color of selected object
+  document.getElementById('fontSelect').addEventListener('change', function(){
+    const font = this.value;
+    loadGoogleFont(font).then(()=> {
+      const obj = canvas.getActiveObject();
+      if(obj && obj.type === 'textbox') {
+        obj.set('fontFamily', font);
+        canvas.requestRenderAll();
+        pushHistory();
+      }
+    });
+  });
+
+  document.getElementById('fontSize').addEventListener('change', function(){
+    const obj = canvas.getActiveObject();
+    if(obj && obj.type === 'textbox') {
+      obj.set('fontSize', parseInt(this.value,10));
+      canvas.requestRenderAll();
+      pushHistory();
+    }
+  });
+
+  document.getElementById('colorPicker').addEventListener('change', function(){
+    const obj = canvas.getActiveObject();
+    if(obj && (obj.type === 'textbox')) {
+      obj.set('fill', this.value);
+      canvas.requestRenderAll();
+      pushHistory();
+    }
+  });
+
+  document.getElementById('bringFront').onclick = ()=> {
+    const obj = canvas.getActiveObject(); if(obj) { obj.bringToFront(); canvas.requestRenderAll(); pushHistory();}
+  };
+  document.getElementById('sendBack').onclick = ()=> {
+    const obj = canvas.getActiveObject(); if(obj) { obj.sendToBack(); canvas.requestRenderAll(); pushHistory();}
+  };
+
+  // ====== Sticker adding ======
+  document.getElementById('stickerList').addEventListener('click', function(e){
+    const src = e.target.dataset && e.target.dataset.src;
+    if(!src) return;
+    // Use crossOrigin anonymous to avoid tainting if possible; best is to keep stickers in same project
+    fabric.Image.fromURL(src, { crossOrigin: 'anonymous' }, function(img){
+      img.set({ left: canvas.width/2 - 80, top: canvas.height/2 - 80, scaleX: 0.5, scaleY: 0.5, cornerStyle: 'circle' });
+      canvas.add(img).setActiveObject(img);
+      pushHistory();
+    });
+  });
+
+  // ====== Clear ======
+  document.getElementById('clearBtn').onclick = ()=> {
+    canvas.clear(); canvas.setBackgroundColor('#111', canvas.renderAll.bind(canvas)); pushHistory();
+  };
+
+  // ====== Download ======
+  document.getElementById('downloadBtn').onclick = ()=> {
+    // temporarily remove selection controls for clean export
+    canvas.discardActiveObject();
+    canvas.renderAll();
+
+    try {
+      const dataURL = canvas.toDataURL({ format: 'png', quality: 1.0 });
+      const link = document.createElement('a');
+      link.href = dataURL;
+      link.download = 'clicksy-photo.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      alert('Download blocked — this is usually a cross-origin issue with one of the images (sticker/photo). Host all images in the same project to fix it.');
+    }
+  };
+
+  // ====== Dynamic Google Font loader ======
+  function loadGoogleFont(font) {
+    // if already added, resolve immediately
+    if(document.querySelector('link[data-gf="'+font+'"]')) return Promise.resolve();
+    return new Promise((resolve) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font) + '&display=swap';
+      link.setAttribute('data-gf', font);
+      document.head.appendChild(link);
+      // Wait for font to be available
+      document.fonts.load('1em ' + font).then(()=>{ resolve(); }).catch(()=>resolve());
+    });
+  }
+
+  // Preload listed fonts
+  ['Roboto','Poppins','Montserrat','Lobster'].forEach(f=>loadGoogleFont(f));
+
+  // initial history push
+  pushHistory();
+</script>
+</body>
+</html>
